@@ -30,7 +30,8 @@ Shared building blocks live in `llm/`, `deadlines/` and `lib/`.
 | `evals/` | Evaluation set of sample letters and its scoring |
 | `scripts/` | One-off commands (`npm run knowledge:seed`, `deadlines:recompute`, `llm:reprice`, `demo:claim`) |
 
-`app.ts` mounts the routes, `server.ts` starts the API, `worker.ts` starts the worker process.
+`app.ts` mounts the routes, `server.ts` starts the API, `worker.ts` starts the worker process,
+`agentWorker.ts` the optional agent workers (see [Agents on their own queues](#agents-on-their-own-queues-optional)).
 
 ## Who is signed in
 
@@ -111,6 +112,22 @@ message only says what was asked or what changed. A run stops after `MAX_AGENT_H
 `question`; the orchestrator lets the plan finish, keeps at most one question per run
 (`MAX_USER_QUESTIONS_PER_RUN`) and leaves the run `WAITING_FOR_USER`. The development overview (`/api/debug/overview`) shows the
 latest runs with their messages in order.
+
+### Agents on their own queues (optional)
+
+With `AGENT_QUEUES=true` the plan stays the same, but each agent runs in another process: the
+orchestrator puts the task on the agent's BullMQ queue (`agent-intake`, `agent-extractor`, ...)
+and waits for the reply (`agents/agentQueues.ts`, `QueuedAgentExecutor`). Agent workers
+(`agentWorker.ts`, `npm run start:agents`) take the jobs; `AGENT_WORKER_AGENTS` picks the agents a
+process serves, so the extractor can get more processes than the deadline agent. The case file
+travels with the job as JSON (without the uploaded file, which the agent worker reads from storage)
+and comes back with what the agent wrote. The orchestrator still stores every message and keeps the
+limits, and the document job still decides about retries: an agent job is tried once, and a
+failure comes back as the same error class (`LLMError` with its code). Progress steps the agent
+reports reach the browser through the queue's events. Jobs are added one at a time, not as a fixed
+BullMQ flow, because the plan is decided step by step (a correction round only follows a
+`revise`). Without the setting (the default) the agents run inside the worker
+(`agents/agentExecutor.ts`, `inProcessExecutor`).
 3. `documents/documentEvents.ts` passes the progress from Redis to `GET /api/documents/:id/events`,
    which streams it to the browser (`apps/web/src/hooks/useDocumentEvents.ts`).
 

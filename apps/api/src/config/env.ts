@@ -13,6 +13,23 @@ const EnvSchema = z
     UPLOAD_DIR: z.string().default("./uploads"),
     WEB_ORIGIN: z.string().default("http://localhost:5173"),
 
+    // Letters the worker analyses at the same time
+    DOCUMENT_WORKER_CONCURRENCY: z.coerce.number().int().positive().default(2),
+    // true: each agent of the letter analysis runs as a job on its own queue, served by agent
+    // workers (npm run start:agents), which can be scaled one agent at a time. false: the agents
+    // run inside the worker. The messages and limits of a run are the same either way.
+    AGENT_QUEUES: z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((value) => value === "true"),
+    // How long the worker waits for an agent's reply, including the time the job waits for a free agent worker
+    AGENT_QUEUE_TIMEOUT_MS: z.coerce.number().int().positive().default(5 * 60 * 1000),
+    // Agents an agent worker serves, comma separated (intake, extractor, verifier, deadline,
+    // translator); empty = all of them
+    AGENT_WORKER_AGENTS: z.string().default(""),
+    // Jobs an agent worker runs at the same time, per agent
+    AGENT_WORKER_CONCURRENCY: z.coerce.number().int().positive().default(2),
+
     // Which provider answers, which one takes over when it is down, and which one embeds the
     // knowledge base. Changing the embedding provider requires running knowledge:seed again.
     // Model names change often, so models are configuration, not code.

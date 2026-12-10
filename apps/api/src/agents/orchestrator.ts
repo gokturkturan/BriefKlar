@@ -13,7 +13,7 @@ import {
   type ProgressEvent,
 } from "@briefklar/shared";
 import { LLMError } from "../llm/errors";
-import { runInAgentScope } from "./agentScope";
+import { inProcessExecutor, type AgentExecutor } from "./agentExecutor";
 import type { AgentStore } from "./agentStore";
 import type { Agent, AgentReply, AgentTask } from "./types";
 
@@ -43,6 +43,11 @@ export interface OrchestratorOptions {
   askable?: readonly AgentQuestion[];
   /** Tells the caller when an agent starts and how it ended (the chat shows it while it waits) */
   onAgent?: (agent: AgentName, phase: AgentPhase) => void;
+  /**
+   * Where the agents run: in this process (the default) or as jobs on their own queues
+   * (agentQueues.ts), served by agent workers that can be scaled one agent at a time
+   */
+  executor?: AgentExecutor;
 }
 
 /** What a stored run did before it stopped to wait for the user, read from its AgentMessage rows */
@@ -146,13 +151,16 @@ export class Orchestrator<C> {
 
     let reply: AgentReply;
     try {
-      reply = await runInAgentScope({ runId: this.runId, agent: agent.name }, () =>
-        agent.handle(task, {
+      reply = await (this.options.executor ?? inProcessExecutor).run({
+        agent,
+        task,
+        messageId: taskMessage.id,
+        context: {
           runId: this.runId,
           caseFile: this.caseFile,
           report: (step) => this.options.onProgress({ status: "PROCESSING", step, agent: agent.name }),
-        }),
-      );
+        },
+      });
     } catch (err) {
       this.notify(agent.name, "failed");
       await this.record(agent.name, "orchestrator", errorPayload(err), taskMessage.id).catch((recordErr: unknown) =>

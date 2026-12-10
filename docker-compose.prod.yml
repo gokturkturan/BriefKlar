@@ -25,6 +25,10 @@ x-api-env: &api-env
   OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6-luna}
   OPENAI_FALLBACK_MODEL: ${OPENAI_FALLBACK_MODEL:-}
   OPENAI_EMBEDDING_MODEL: ${OPENAI_EMBEDDING_MODEL:-text-embedding-3-small}
+  # true: the agents run in the agents service (start it with --profile agents)
+  AGENT_QUEUES: ${AGENT_QUEUES:-false}
+  DOCUMENT_WORKER_CONCURRENCY: ${DOCUMENT_WORKER_CONCURRENCY:-2}
+  AGENT_WORKER_CONCURRENCY: ${AGENT_WORKER_CONCURRENCY:-2}
 
 services:
   postgres:
@@ -86,6 +90,23 @@ services:
     command: ["npm", "run", "start:worker"]
     environment: *api-env
     # The worker reads uploaded letters and deletes them after the retention period
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  # Agent workers for AGENT_QUEUES=true; scale with --scale agents=N
+  agents:
+    build: { context: ., dockerfile: apps/api/Dockerfile }
+    image: briefklar-api
+    profiles: ["agents"]
+    restart: unless-stopped
+    command: ["npm", "run", "start:agents"]
+    environment:
+      <<: *api-env
+      AGENT_WORKER_AGENTS: ${AGENT_WORKER_AGENTS:-}
+    # The agents read the uploaded letter
     volumes:
       - uploads:/data/uploads
     depends_on:

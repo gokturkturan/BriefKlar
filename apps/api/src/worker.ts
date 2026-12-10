@@ -1,7 +1,7 @@
 import { Queue, Worker } from "bullmq";
-import "./config/env";
+import { env } from "./config/env";
 import { todayInGermany } from "./deadlines/calendarDate";
-import { processDocument } from "./documents/processDocument";
+import { closeAgentQueues, processDocument } from "./documents/processDocument";
 import { prisma } from "./lib/prisma";
 import { createRedisConnection } from "./lib/redis";
 import { deleteExpiredDocuments, deleteExpiredGuests } from "./privacy/userData";
@@ -14,10 +14,15 @@ import { fireDueReminders } from "./reminders/reminders";
  */
 const worker = new Worker<DocumentJobData>(DOCUMENT_QUEUE, processDocument, {
   connection: createRedisConnection(),
-  concurrency: 2,
+  // With AGENT_QUEUES a letter's job mostly waits for the agent workers, so more can run at once
+  concurrency: env.DOCUMENT_WORKER_CONCURRENCY,
 });
 
-worker.on("ready", () => console.log(`Worker listening on queue "${DOCUMENT_QUEUE}"`));
+worker.on("ready", () =>
+  console.log(
+    `Worker listening on queue "${DOCUMENT_QUEUE}"` + (env.AGENT_QUEUES ? " (agents run on their own queues)" : ""),
+  ),
+);
 worker.on("completed", (job) => console.log(`Job ${job.id} completed`));
 worker.on("failed", (job, err) =>
   console.error(`Job ${job?.id} failed (attempt ${job?.attemptsMade}):`, err.message),
@@ -72,6 +77,7 @@ const stopRetention = runEvery("maintenance", "delete-expired-letters", 60 * MIN
 
 const shutdown = async () => {
   await Promise.allSettled([worker.close(), stopReminders(), stopRetention()]);
+  await closeAgentQueues();
   await prisma.$disconnect();
   process.exit(0);
 };

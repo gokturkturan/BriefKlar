@@ -6,8 +6,10 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "dev:worker": "tsx watch src/worker.ts",
+    "dev:agents": "tsx watch src/agentWorker.ts",
     "start": "tsx src/server.ts",
     "start:worker": "tsx src/worker.ts",
+    "start:agents": "tsx src/agentWorker.ts",
     "typecheck": "tsc --noEmit",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",

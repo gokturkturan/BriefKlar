@@ -55,6 +55,10 @@ React (Vite) ──HTTP──▶ Express API ──▶ PostgreSQL (Prisma)
 - The worker reports progress through BullMQ; the API forwards it to the browser over **SSE**.
 - Plain-language explanations and chat answers are streamed over SSE as well, chunk by chunk while the model writes.
 - The worker also runs a scheduled job (BullMQ job scheduler) that fires due reminders.
+- Under load the agents of the letter analysis can run in processes of their own: with
+  `AGENT_QUEUES=true` each agent gets a BullMQ queue and agent workers (`npm run start:agents`)
+  serve them, one agent or several per process (`AGENT_WORKER_AGENTS`). The messages, limits and
+  retries of a run stay the same ([details](ARCHITECTURE.md#agents-on-their-own-queues-optional)).
 - File storage is one small class on the local disk (`lib/storage.ts`); an S3-compatible store would offer the same methods.
 
 ### How a letter is analyzed
@@ -407,6 +411,8 @@ docker compose -f docker-compose.prod.yml --env-file deploy/.env.production run 
 
 - The API and the worker share one image (`apps/api/Dockerfile`); migrations run with
   `prisma migrate deploy` before either starts.
+- To run the agents in their own containers, set `AGENT_QUEUES=true` and start the `agents`
+  profile (`--profile agents up -d --scale agents=3` for three of them).
 - Visitors sign up with their own account (see [Accounts](#accounts)); the session cookie is marked
   `Secure`, so production needs HTTPS.
 - Uploaded letters live in a Docker volume; the database and Redis are not reachable from outside.

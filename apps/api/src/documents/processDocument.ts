@@ -1,9 +1,12 @@
 import { UnrecoverableError, type Job } from "bullmq";
 import { isExplanationLanguage, isUserQuestion, type ErrorCode, type ProgressEvent } from "@briefklar/shared";
+import type { AgentExecutor } from "../agents/agentExecutor";
+import { QueuedAgentExecutor } from "../agents/agentQueues";
 import { analyseLetter, UnreadableScanError } from "../agents/analyseLetter";
 import { prismaAgentStore } from "../agents/agentStore";
 import type { DocumentCaseFile } from "../agents/documentCaseFile";
 import { AgentLimitError, Orchestrator } from "../agents/orchestrator";
+import { env } from "../config/env";
 import { prisma } from "../lib/prisma";
 import { LLMError } from "../llm";
 import { LLMValidationError } from "../llm/generateStructured";
@@ -37,6 +40,21 @@ function scanQuality(caseFile: DocumentCaseFile | undefined): { scanQuality?: st
   return caseFile?.intake ? { scanQuality: caseFile.intake.scanQuality } : {};
 }
 
+let queuedExecutor: QueuedAgentExecutor | null = null;
+
+/** With AGENT_QUEUES the agents run on their own queues; otherwise inside this job */
+function agentExecutor(): AgentExecutor | undefined {
+  if (!env.AGENT_QUEUES) return undefined;
+  queuedExecutor ??= new QueuedAgentExecutor(env.AGENT_QUEUE_TIMEOUT_MS);
+  return queuedExecutor;
+}
+
+/** Closes the connections to the agent queues when the worker stops */
+export async function closeAgentQueues(): Promise<void> {
+  await queuedExecutor?.close();
+  queuedExecutor = null;
+}
+
 /**
  * The job of an uploaded letter. Each attempt is one agent run: the orchestrator lets the agents
  * analyse the letter (agents/analyseLetter.ts) and stores their messages.
@@ -66,6 +84,7 @@ export async function processDocument(job: Job<DocumentJobData>): Promise<void> 
     runId = (await store.startRun(documentId, "UPLOAD")).id;
     const orchestrator = new Orchestrator(runId, caseFile, {
       store,
+      executor: agentExecutor(),
       onProgress: (event) => report(job, event),
     });
 
